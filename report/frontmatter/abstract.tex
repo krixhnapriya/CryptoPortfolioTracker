@@ -1,0 +1,23 @@
+\thispagestyle{plain}
+\begin{center}
+{\fontsize{16pt}{20pt}\selectfont \textbf{ABSTRACT}}\par
+\end{center}
+
+\vspace{0.3cm}
+
+\begingroup
+\setlength{\parskip}{5pt}
+\begin{spacing}{1.25}
+The explosive proliferation and extreme volatility of cryptocurrency assets present significant challenges for retail and institutional investors seeking rational portfolio management and objective price analysis. Existing consumer portfolio trackers frequently act as passive balance viewers without explainable decision-support mechanisms, while commercial predictive tools often operate as black-box models susceptible to look-ahead data leakage and unchecked error accumulation. This project addresses these shortcomings through the design and development of an explainable, modular cryptocurrency portfolio tracking and predictive decision-support system.
+
+Developed as a three-tier modular architecture, Phase~I of the system encompasses three fully realized modules. Module~1 (Portfolio Tracking) provides local relational persistence of cryptocurrency holdings in SQLite, fetches real-time spot market valuations denominated in Indian Rupees (INR) through the CoinGecko REST API with intelligent caching to circumvent external rate limits, and computes holding valuations alongside exact percentage allocation weights. Module~2 (Historical Market Analysis) queries and normalizes historical price series into clean UTC daily close observations, computes daily percentage returns ($), and calculates rigorous descriptive risk metrics including period return, mean daily return, sample return volatility ($), peak-to-trough boundaries, and single-day extreme shocks, supported by interactive visual trend analytics and zero-shuffling dataset preparation. Module~3 (Cryptocurrency Price Forecasting) establishes an out-of-sample evaluation framework with strict chronological train/test partitioning to prevent look-ahead bias, deploying both a classical statistical model---Auto-Regressive Integrated Moving Average (ARIMA) guided by Akaike Information Criterion (AIC) minimization---and sequential deep learning architectures---Unidirectional and Bidirectional Long Short-Term Memory (LSTM and Bi-LSTM) networks. Standardized performance metrics (MAE, RMSE, and MAPE) provide rigorous cross-model benchmarking.
+
+Empirical verification on an automated test suite of 80 tests confirmed zero regression across data processing, mathematical formulations, and UI workflows. In a controlled evaluation on 366 daily observations of Bitcoin, ARIMA(0,1,1) achieved a test-set RMSE of \INR 281,519.30 (MAPE of 3.37\%), compared to \INR 325,287.26 (MAPE of 3.94\%) for LSTM and \INR 330,550.06 (MAPE of 4.00\%) for Bi-LSTM over a 7-day held-out horizon. The modular foundation establishes robust analytical capabilities while laying the technical groundwork for Phase~II factor-based risk scoring and AI-assisted portfolio review.
+\end{spacing}
+\endgroup
+
+\vspace{0.4cm}
+
+\noindent \textbf{Keywords:} Cryptocurrency Portfolio, Time-Series Forecasting, ARIMA, Long Short-Term Memory, Decision-Support System.
+
+\clearpage

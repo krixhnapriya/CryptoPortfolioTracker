@@ -1,0 +1,193 @@
+\chapter{SAMPLE CODE LISTINGS}
+
+This appendix provides key excerpts from the core Python implementation. The complete, verified source code is maintained in the project repository.
+
+\section{Chronological Train/Test Splitting (\texttt{src/forecasting.py})}
+Listing~\ref{lst:chron_split} demonstrates the chronological partitioning function that guarantees zero look-ahead data leakage by strictly preserving the temporal ordering of historical observations.
+
+\begin{lstlisting}[language=Python, caption={Chronological train/test split implementation}, label={lst:chron_split}]
+def chronological_train_test_split(
+    df: pd.DataFrame,
+    test_horizon: int = 7,
+    min_train_size: int = 10,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split time series into chronological train and test partitions.
+
+    Ensures:
+    - Train data strictly precedes test data in time.
+    - No data leakage between partitions.
+    """
+    clean_df = prepare_time_series_data(df)
+    n = len(clean_df)
+
+    if n < min_train_size + 3:
+        raise ValueError(
+            f"Insufficient data: {n} observations available. "
+            f"At least {min_train_size + 3} required for evaluation."
+        )
+
+    # Test size bounded by horizon, capped at 25% of total dataset
+    test_count = max(3, min(int(test_horizon), int(n * 0.25)))
+    train_count = n - test_count
+
+    if train_count < min_train_size:
+        raise ValueError(
+            f"Training set has only {train_count} records "
+            f"(minimum required: {min_train_size})."
+        )
+
+    train_df = clean_df.iloc[:train_count].copy().reset_index(drop=True)
+    test_df = clean_df.iloc[train_count:].copy().reset_index(drop=True)
+    return train_df, test_df
+\end{lstlisting}
+
+\section[AIC-Guided ARIMA Model Selection and Forecasting]{AIC-Guided ARIMA Model Selection and Forecasting (\texttt{src/forecasting.py})}
+Listing~\ref{lst:arima_code} illustrates the parsimonious grid search algorithm used to fit ARIMA models and evaluate out-of-sample held-out partitions.
+
+\begin{lstlisting}[language=Python, caption={ARIMA training and AIC minimization function}, label={lst:arima_code}]
+def train_predict_arima(
+    df: pd.DataFrame,
+    horizon: int = 7,
+    test_horizon: int = 7,
+) -> ForecastResult:
+    """Train an ARIMA model with AIC parameter selection and generate future forecasts."""
+    from statsmodels.tsa.arima.model import ARIMA
+
+    clean_df = prepare_time_series_data(df)
+    train_df, test_df = chronological_train_test_split(
+        clean_df, test_horizon=test_horizon, min_train_size=10
+    )
+
+    train_prices = train_df["price_inr"].values.astype(float)
+    test_prices = test_df["price_inr"].values.astype(float)
+    full_prices = clean_df["price_inr"].values.astype(float)
+
+    candidate_orders = [
+        (1, 1, 0), (0, 1, 1), (1, 1, 1),
+        (2, 1, 0), (1, 1, 2), (1, 0, 0),
+    ]
+    best_aic = float("inf")
+    best_order = (1, 1, 1)
+    best_test_model = None
+
+    for order in candidate_orders:
+        try:
+            model = ARIMA(train_prices, order=order)
+            fitted = model.fit()
+            if fitted.aic < best_aic:
+                best_aic = fitted.aic
+                best_order = order
+                best_test_model = fitted
+        except Exception:
+            continue
+
+    # Forecast held-out test period
+    test_pred_raw = best_test_model.forecast(steps=len(test_prices))
+    test_pred = [max(0.0, float(p)) for p in test_pred_raw]
+    metrics = evaluate_forecast(test_prices, test_pred)
+
+    # Fit chosen order on the full dataset for future horizon forecasting
+    full_model = ARIMA(full_prices, order=best_order).fit()
+    future_pred_raw = full_model.forecast(steps=horizon)
+    future_pred = [max(0.0, float(p)) for p in future_pred_raw]
+
+    return ForecastResult(
+        model_name="ARIMA",
+        params_info=f"ARIMA{best_order} (AIC={best_aic:.1f})",
+        test_actual=list(test_prices),
+        test_predicted=test_pred,
+        future_forecast=future_pred,
+        metrics=metrics,
+    )
+\end{lstlisting}
+
+\section[Sequential Deep Learning with LSTM / Bi-LSTM]{Sequential Deep Learning with LSTM / Bi-LSTM (\texttt{src/forecasting.py})}
+Listing~\ref{lst:dl_code} reproduces the sequential sliding-window construction, network compilation, and recursive multi-step forecasting loop.
+
+\begin{lstlisting}[language=Python, caption={Sliding window construction and recursive neural network forecasting}, label={lst:dl_code}]
+def train_predict_deep_learning(
+    df: pd.DataFrame,
+    horizon: int = 7,
+    test_horizon: int = 7,
+    is_bidirectional: bool = False,
+    epochs: int = 25,
+    random_seed: int = 42,
+) -> ForecastResult:
+    """Train an LSTM or Bidirectional LSTM neural network for sequential price forecasting."""
+    import tensorflow as tf
+    from sklearn.preprocessing import MinMaxScaler
+
+    tf.random.set_seed(random_seed)
+    clean_df = prepare_time_series_data(df)
+    train_df, test_df = chronological_train_test_split(
+        clean_df, test_horizon=test_horizon, min_train_size=15
+    )
+
+    # Fit scaler ONLY on training data (Strict prevention of data leakage)
+    scaler = MinMaxScaler(feature_range=(0.0, 1.0))
+    train_prices = train_df["price_inr"].values.reshape(-1, 1)
+    full_prices = clean_df["price_inr"].values.reshape(-1, 1)
+    train_scaled = scaler.fit_transform(train_prices).flatten()
+    full_scaled = scaler.transform(full_prices).flatten()
+
+    window_size = min(7, max(3, len(train_scaled) // 4))
+    X_train, y_train = _create_sliding_windows(train_scaled, window_size)
+    X_train = X_train.reshape((X_train.shape[0], X_train.shape[1], 1))
+
+    model = tf.keras.Sequential()
+    model.add(tf.keras.layers.Input(shape=(window_size, 1)))
+    if is_bidirectional:
+        model.add(
+            tf.keras.layers.Bidirectional(
+                tf.keras.layers.LSTM(32, activation="tanh")
+            )
+        )
+    else:
+        model.add(tf.keras.layers.LSTM(32, activation="tanh"))
+    model.add(tf.keras.layers.Dense(16, activation="relu"))
+    model.add(tf.keras.layers.Dense(1))
+
+    model.compile(optimizer="adam", loss="mse")
+    model.fit(X_train, y_train, epochs=epochs, batch_size=8, verbose=0)
+
+    # Recursive multi-step forecasting for future horizon
+    future_pred_scaled = []
+    current_future_window = full_scaled[-window_size:].copy().tolist()
+
+    for _ in range(horizon):
+        inp = np.array(current_future_window).reshape((1, window_size, 1))
+        pred_val = float(model.predict(inp, verbose=0)[0, 0])
+        future_pred_scaled.append(pred_val)
+        current_future_window.append(pred_val)
+        current_future_window.pop(0)
+
+    future_arr = np.array(future_pred_scaled).reshape(-1, 1)
+    future_pred = scaler.inverse_transform(future_arr).flatten()
+    return ForecastResult(future_forecast=list(future_pred))
+\end{lstlisting}
+
+\section{Portfolio Valuation Engine (\texttt{src/portfolio.py})}
+Listing~\ref{lst:port_val} demonstrates the valuation and weight normalization functions ensuring exact $100\%$ portfolio concentration.
+
+\begin{lstlisting}[language=Python, caption={Portfolio valuation and weight normalization functions}, label={lst:port_val}]
+def calculate_portfolio_weights(holding_values: list[float]) -> list[float]:
+    """Calculate relative portfolio weight (0.0 to 1.0) for each holding.
+
+    Guarantees weights sum to 1.0 within floating point precision.
+    """
+    if not holding_values:
+        return []
+
+    total_value = calculate_total_portfolio_value(holding_values)
+    if total_value <= 0.0:
+        return [0.0 for _ in holding_values]
+
+    weights = [val / total_value for val in holding_values]
+
+    # Verify sanity: weights must sum to approximately 1.0
+    if not math.isclose(sum(weights), 1.0, rel_tol=1e-5, abs_tol=1e-5):
+        sum_w = sum(weights)
+        weights = [w / sum_w for w in weights]
+
+    return weights
+\end{lstlisting}

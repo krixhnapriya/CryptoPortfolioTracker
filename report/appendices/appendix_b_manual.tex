@@ -1,0 +1,110 @@
+\chapter{USER MANUAL}
+
+This appendix provides operational instructions for configuring, deploying, executing, and testing the Crypto Portfolio Tracker prototype on a development workstation.
+
+\section{System Prerequisites and Setup}
+The system requires a standard 64-bit operating system (Windows 10/11, macOS, or Linux) with Python 3.12 installed.
+
+\begin{enumerate}
+    \item \textbf{Clone the Repository / Open Directory:}
+    Open a terminal (e.g., PowerShell on Windows) in the project workspace:
+    \begin{lstlisting}[language=bash]
+cd C:\Users\HP\Desktop\CryptoPortfolioTracker
+    \end{lstlisting}
+
+    \item \textbf{Install Dependencies:}
+    Install required libraries specified in \texttt{requirements.txt}:
+    \begin{lstlisting}[language=bash]
+python -m pip install -r requirements.txt
+    \end{lstlisting}
+
+    \item \textbf{Configure Environment (Optional):}
+    The CoinGecko public API functions directly without authentication. To supply a Demo or Pro API key and raise rate limits:
+    \begin{lstlisting}[language=bash]
+Copy-Item .env.example .env
+    \end{lstlisting}
+    Open \texttt{.env} and enter your key:
+    \begin{lstlisting}
+COINGECKO_API_KEY=your_api_key_here
+    \end{lstlisting}
+\end{enumerate}
+
+\section{Launching the Web Application}
+Launch the interactive Streamlit dashboard:
+\begin{lstlisting}[language=bash]
+python -m streamlit run src/app.py
+\end{lstlisting}
+Streamlit will initialize the local server and open the browser automatically at:
+\begin{center}
+\texttt{http://localhost:8501}
+\end{center}
+
+\section{Using the Dashboard Modules}
+
+\subsection{Module 1: Portfolio Tracking}
+\begin{enumerate}
+    \item Open the sidebar navigation and select \textbf{``Portfolio Tracker (Module 1)''}.
+    \item Under \textbf{``Manage Holdings''}, choose a cryptocurrency (e.g., Bitcoin, Ethereum, Solana) and specify the quantity held. Click \textbf{``Save Holding''}.
+    \item View the real-time valuation in INR, individual asset allocation percentages, and the interactive Plotly donut chart.
+    \item Click \textbf{``Force Refresh Prices''} to clear the in-memory cache and retrieve fresh quotes from CoinGecko.
+\end{enumerate}
+
+\subsection{Module 2: Historical Market Analysis}
+\begin{enumerate}
+    \item Select \textbf{``Historical Analysis (Module 2)''} from the sidebar.
+    \item Select an asset (e.g., Bitcoin) and choose a timeframe (e.g., \textbf{``1 Year (365 Days)''} or \textbf{``30 Days''}).
+    \item Click \textbf{``Fetch / Sync from CoinGecko''}. The backend queries CoinGecko, normalizes observations to UTC daily closes, and upserts them into SQLite.
+    \item Inspect the 9 statistical metric cards (Starting Price, Latest Price, Period High/Low, Total Return, Average Daily Return, Sample Volatility, Max Gain, Max Loss).
+    \item Interact with the Plotly price chart using the range slider and inspect the daily return bar chart.
+    \item Click \textbf{``Export Historical CSV''} to download a clean dataset prepared for time-series modeling.
+\end{enumerate}
+
+\subsection{Module 3: Price Forecasting}
+\begin{enumerate}
+    \item Select \textbf{``Price Forecasting (Module 3)''} from the sidebar.
+    \item Select any cryptocurrency with local records stored in SQLite.
+    \item Choose a forecast horizon: \textbf{7 Days (Short-Term)}, \textbf{14 Days (Medium-Term)}, or \textbf{30 Days (Extended)}.
+    \item Select a model: \textbf{ARIMA}, \textbf{LSTM}, \textbf{Bi-LSTM}, or \textbf{Compare All Models}.
+    \item Click \textbf{``Train \& Forecast''}. The model trains on the chronological training split and displays:
+    \begin{itemize}
+        \item Metric cards for MAE, RMSE, and MAPE evaluated on the held-out test partition.
+        \item Interactive Plotly chart displaying historical training data, out-of-sample actuals vs.\ predictions, and the forward forecast trajectory.
+        \item Out-of-sample validation tables and future projection tables with one-click CSV download.
+        \item In comparison mode: a benchmark leaderboard ranking all models by test-set RMSE.
+    \end{itemize}
+\end{enumerate}
+
+\section{Database Verification}
+The SQLite database file is stored at \texttt{data/portfolio.db}. Database contents can be verified from the command line using the Python \texttt{sqlite3} CLI or interactive shell:
+
+\begin{lstlisting}[language=bash]
+python -c "import sqlite3
+conn = sqlite3.connect('data/portfolio.db')
+cur = conn.cursor()
+cur.execute('SELECT * FROM holdings')
+print('Holdings:', cur.fetchall())
+cur.execute('SELECT coin_id, COUNT(*), MIN(date), MAX(date) '
+            'FROM historical_prices GROUP BY coin_id')
+print('Historical:', cur.fetchall())"
+\end{lstlisting}
+
+\section{Executing the Automated Test Suite}
+Execute the complete test suite using \texttt{pytest}:
+\begin{lstlisting}[language=bash]
+python -m pytest tests -v
+\end{lstlisting}
+To run an individual test module, provide its relative path:
+\begin{lstlisting}[language=bash]
+python -m pytest tests/test_forecasting.py -v
+python -m pytest tests/test_portfolio.py -v
+\end{lstlisting}
+
+\section{Running an End-to-End Sample Experiment}
+To reproduce the experimental findings reported in Chapter~4:
+\begin{enumerate}
+    \item Launch the application and navigate to \textbf{Module 2}.
+    \item Select \textbf{Bitcoin (BTC)} and set the timeframe to \textbf{``1 Year (365 Days)''}. Click \textbf{``Fetch / Sync from CoinGecko''}. Confirm that at least 365 records are persisted.
+    \item Navigate to \textbf{Module 3}.
+    \item Select \textbf{Bitcoin (BTC)}, set the forecast horizon to \textbf{``7 Days (Short-Term)''}, and choose \textbf{``Compare All Models''}.
+    \item Click \textbf{``Train \& Forecast''}. Observe the empirical leaderboard where $\text{ARIMA}(0,1,1)$ achieves the lowest RMSE (approximately \INR 281,519.30) followed by LSTM and Bi-LSTM.
+\end{enumerate}

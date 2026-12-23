@@ -1,0 +1,335 @@
+\chapter{METHODOLOGY / SYSTEM DESIGN}
+
+\section{Overview}
+The Crypto Portfolio Tracker is designed as an explainable, modular decision-support system. It integrates real-time spot market tracking, local relational persistence, descriptive return and volatility analysis, and multi-model price forecasting within an interactive web environment. The system follows four core engineering principles:
+
+\begin{itemize}
+    \item \textbf{Modularity and Loose Coupling:} Core mathematical routines (portfolio accounting, historical statistics, time-series splitting, and neural network training) are implemented as pure, stateless Python functions isolated from external I/O and user-interface dependencies.
+    \item \textbf{Time-Series Integrity and Zero Look-Ahead Bias:} Preprocessing scalers are fit strictly on training partitions, and chronological ordering is enforced throughout to eliminate data leakage.
+    \item \textbf{Resilient Network and Data Operations:} External API communications are protected by in-memory Time-To-Live (TTL) caching and SQLite relational deduplication, preventing runtime crashes from third-party rate limits.
+    \item \textbf{Empirical Explainability:} Every forecasting model outputs out-of-sample evaluation metrics on held-out test data alongside forward-looking projections, allowing transparent performance comparison across diverse model classes.
+\end{itemize}
+
+\section{System Architecture}
+Figure~\ref{fig:sys_arch} illustrates the system architecture of the Crypto Portfolio Tracker. The system is structured into three functional tiers: the External Data Layer, the Application and Persistence Layer, and the Interactive Presentation Layer.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/system_architecture.png}
+\caption{System architecture of the Crypto Portfolio Tracker}
+\label{fig:sys_arch}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{External Data Tier (CoinGecko API):} Ingests live spot market quotes in INR via the \texttt{/simple/price} endpoint and historical market chart data via \path{/coins/{id}/market_chart}. All requests operate asynchronously with timeout guards and in-memory TTL caching.
+    \item \textbf{Application and Persistence Tier:}
+    \begin{itemize}
+        \item \textit{SQLite Database (\texttt{portfolio.db}):} Maintains relational tables for user holdings and historical price series, utilizing UPSERT primary key constraints to eliminate redundant storage.
+        \item \textit{Market Data Service (\texttt{src/market\_data.py}):} Normalizes intraday observations into clean UTC daily close prices, manages cache invalidation, and provides graceful fallback responses during network disruptions.
+        \item \textit{Portfolio Engine (\texttt{src/portfolio.py}):} Computes individual asset values, aggregated portfolio totals, and relative percentage allocation weights.
+        \item \textit{Historical Analysis Engine (\texttt{src/historical\_analysis.py}):} Processes time series into daily percentage return vectors ($R_t$) and extracts descriptive risk metrics.
+        \item \textit{Forecasting Engine (\texttt{src/forecasting.py}):} Performs chronological train/test splitting, executes AIC-guided ARIMA grid searches, trains LSTM and Bi-LSTM neural networks, and generates multi-step recursive forecasts.
+    \end{itemize}
+    \item \textbf{Interactive Presentation Tier (Streamlit Dashboard):} Renders a responsive web interface with multi-module navigation, Plotly interactive charts, tabular data views, and CSV export capabilities.
+\end{enumerate}
+
+Figure~\ref{fig:proc_pipeline} illustrates the data processing pipeline executed when an asset is ingested, analyzed, and evaluated through the forecasting workflow.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/processing_pipeline.png}
+\caption{Processing pipeline for historical data ingestion, statistical analysis, and forecasting}
+\label{fig:proc_pipeline}
+\end{figure}
+
+\section{Tools and Technologies Used}
+Table~\ref{tab:tech_stack} details the software libraries, frameworks, and programming tools utilized in the development and verification of the Crypto Portfolio Tracker.
+
+\begin{table}[htbp]
+\caption{Technology stack of the Crypto Portfolio Tracker}
+\label{tab:tech_stack}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}p{3.2cm} p{3.8cm} X@{}}
+\toprule
+\textbf{Component} & \textbf{Technology} & \textbf{Role in the System} \\
+\midrule
+Programming Language & Python 3.12 & Core development environment across all modules \\
+Database Engine & SQLite 3 & Embedded relational persistence for holdings and prices \\
+Market Data Source & CoinGecko REST API (v3) & Live spot prices and daily historical price series \\
+Web App Framework & Streamlit (v1.35+) & Interactive dashboard, sidebar controls, and state management \\
+Data Manipulation & Pandas (v2.2+), NumPy & DataFrames, date alignment, vector math, and returns \\
+Interactive Visuals & Plotly (v5.20+) & Donut charts, line plots with range sliders, return bar plots \\
+Statistical Modeling & Statsmodels (v0.14+) & ARIMA time-series modeling and AIC parameter estimation \\
+Deep Learning & TensorFlow / Keras (v2.16+) & Sequential LSTM and Bi-LSTM neural network models \\
+Feature Normalization & Scikit-Learn (v1.4+) & MinMaxScaler for isolated neural network feature scaling \\
+Automated Testing & Pytest (v8.0+) & Comprehensive test suite covering 80 unit/integration tests \\
+Environment Control & Python-dotenv & Environment variable configuration for optional API keys \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Dataset and Input Description}
+The system relies on real-world market data sourced dynamically via the CoinGecko RESTful API, with local caching in SQLite to guarantee offline resilience and reproducibility.
+
+\subsection{Live Spot Market Ingestion}
+Spot market quotes are obtained by querying the CoinGecko `/simple/price` endpoint:
+\begin{equation}
+\text{URL: } \url{https://api.coingecko.com/api/v3/simple/price?ids={coin_ids}&vs_currencies=inr}
+\end{equation}
+The response payload is returned as a JSON dictionary mapping coin identifiers to their corresponding INR valuations. Listing~\ref{lst:spot_json} shows an excerpt of a parsed spot price payload.
+
+\begin{lstlisting}[language=Python, caption={Sample JSON response from CoinGecko spot price endpoint}, label={lst:spot_json}]
+{
+    "bitcoin": {"inr": 7929058.45},
+    "ethereum": {"inr": 298450.12},
+    "solana": {"inr": 14250.80},
+    "binancecoin": {"inr": 48200.00}
+}
+\end{lstlisting}
+
+\subsection{Historical Market Data Normalization}
+Historical series are retrieved using the daily market chart endpoint (\path{/coins/{id}/market_chart?vs_currency=inr&days={days}}) or the date range endpoint (\texttt{/coins/\{id\}/market\_chart/range}). Intraday observations returned by the API are normalized by extracting the final observation of each calendar day, producing a standardized UTC daily close price series:
+\begin{equation}
+\mathcal{D} = \{(d_t, \tau_t, P_t) \mid t = 1, 2, \dots, N\}
+\end{equation}
+where $d_t$ is the ISO-8601 calendar date (`YYYY-MM-DD`), $\tau_t$ is the Unix millisecond timestamp, and $P_t \ge 0$ is the closing price in INR.
+
+\subsection{Database Schema Design}
+The relational schema comprises two dedicated tables implemented in SQLite:
+
+\begin{itemize}
+    \item \textbf{\texttt{holdings} Table:} Stores user-configured asset portfolios:
+    \begin{itemize}
+        \item \texttt{coin\_id} (TEXT, PRIMARY KEY): Unique CoinGecko identifier (e.g., `bitcoin`).
+        \item \texttt{symbol} (TEXT, NOT NULL): Uppercase ticker symbol (e.g., `BTC`).
+        \item \texttt{name} (TEXT, NOT NULL): Full asset name (e.g., `Bitcoin`).
+        \item \texttt{quantity} (REAL, NOT NULL, CHECK($\text{quantity} > 0$)): Units held.
+        \item \texttt{created\_at}, \texttt{updated\_at} (TIMESTAMP): Tracking modification times.
+    \end{itemize}
+    \item \textbf{\texttt{historical\_prices} Table:} Stores normalized historical daily price series:
+    \begin{itemize}
+        \item \texttt{coin\_id} (TEXT, NOT NULL): Foreign asset reference.
+        \item \texttt{date} (TEXT, NOT NULL): Calendar date (`YYYY-MM-DD`).
+        \item \texttt{timestamp} (INTEGER, NOT NULL): Epoch timestamp in milliseconds.
+        \item \texttt{price\_inr} (REAL, NOT NULL, CHECK($\text{price\_inr} \ge 0$)): Daily close price.
+        \item \texttt{created\_at} (TIMESTAMP): Timestamp of local insertion.
+        \item \textit{Composite Primary Key:} \texttt{PRIMARY KEY (coin\_id, date)}. This composite key guarantees deduplication; repeated synchronizations execute an UPSERT (\texttt{INSERT ... ON CONFLICT DO UPDATE}), ensuring idempotent storage.
+    \end{itemize}
+\end{itemize}
+
+\section{Proposed Algorithm and Approach}
+
+\subsection{Portfolio Valuation and Asset Allocation (Module 1)}
+Let $M$ denote the number of distinct cryptocurrency assets held in the portfolio. For each asset $i \in \{1, 2, \dots, M\}$, the user specifies a quantity $q_i > 0$. Given the current spot market price $P_i \ge 0$ denominated in INR, the individual holding valuation $V_i$ is computed as:
+\begin{equation}
+V_i = q_i \times P_i, \quad \forall i \in \{1, \dots, M\} \label{eq:holding_val}
+\end{equation}
+The aggregated portfolio valuation $V_{\text{total}}$ is the sum of all individual holding values:
+\begin{equation}
+V_{\text{total}} = \sum_{i=1}^{M} V_i \label{eq:total_val}
+\end{equation}
+The relative asset allocation weight $w_i \in [0, 1]$ represents the proportion of total wealth concentrated in asset $i$:
+\begin{equation}
+w_i = \begin{cases} 
+\dfrac{V_i}{V_{\text{total}}}, & V_{\text{total}} > 0 \\[1ex]
+0, & V_{\text{total}} = 0 
+\end{cases} \label{eq:weight}
+\end{equation}
+When $V_{\text{total}} > 0$, the allocation weights satisfy the unit constraint:
+\begin{equation}
+\sum_{i=1}^{M} w_i = 1.0 \label{eq:weight_sum}
+\end{equation}
+To handle potential floating-point precision drift across diverse machine architectures, the implementation applies a secondary normalization step: $w_i \leftarrow w_i / \sum_{j} w_j$. The percentage allocation $\alpha_i$ displayed on the dashboard is given by:
+\begin{equation}
+\alpha_i = w_i \times 100\%
+\end{equation}
+
+\subsection{Historical Return and Volatility Profiling (Module 2)}
+Given a chronologically ordered price series $\{P_1, P_2, \dots, P_N\}$ of length $N$, the daily percentage return $R_t$ on calendar day $t$ (for $t \in \{2, \dots, N\}$) is formulated as:
+\begin{equation}
+R_t = \left( \frac{P_t - P_{t-1}}{P_{t-1}} \right) \times 100\% \label{eq:daily_return}
+\end{equation}
+Because the initial observation $P_1$ lacks an antecedent price, $R_1$ is assigned a value of $\text{NaN}$. If a predecessor price is zero ($P_{t-1} = 0$), the implementation safely outputs $\text{NaN}$ to prevent zero-division runtime errors.
+
+The cumulative period return $R_{\text{period}}$ across the entire observed interval is defined as:
+\begin{equation}
+R_{\text{period}} = \left( \frac{P_N - P_1}{P_1} \right) \times 100\%
+\end{equation}
+The arithmetic mean daily return $\bar{R}$ across valid return observations is:
+\begin{equation}
+\bar{R} = \frac{1}{N - 1} \sum_{t=2}^{N} R_t
+\end{equation}
+Daily price volatility is quantified using the sample standard deviation $s$ with Bessel's correction ($\text{ddof} = 1$):
+\begin{equation}
+s = \sqrt{\frac{1}{N - 2} \sum_{t=2}^{N} (R_t - \bar{R})^2} \label{eq:volatility}
+\end{equation}
+Extreme tail movements are captured by the maximum single-day gain $R_{\max}$ and maximum single-day loss $R_{\min}$:
+\begin{equation}
+R_{\max} = \max_{t \in \{2, \dots, N\}} R_t, \quad R_{\min} = \min_{t \in \{2, \dots, N\}} R_t
+\end{equation}
+Peak-to-trough boundaries are extracted directly from price levels: $P_{\text{peak}} = \max_t P_t$ and $P_{\text{trough}} = \min_t P_t$.
+
+\subsection{Chronological Partitioning and Zero Look-Ahead Scaling}
+To eliminate look-ahead data leakage, the historical time series is partitioned strictly along the temporal axis. For a dataset of size $N$ and a target test horizon $H_{\text{test}}$, the test partition size $K$ is bounded by:
+\begin{equation}
+K = \max\left(3, \min\left(H_{\text{test}}, \lfloor 0.25 N \rfloor\right)\right)
+\end{equation}
+The training partition contains the earliest $N - K$ observations, and the test partition contains the final $K$ observations:
+\begin{align}
+\mathcal{T}_{\text{train}} &= \{P_1, P_2, \dots, P_{N-K}\} \\
+\mathcal{T}_{\text{test}} &= \{P_{N-K+1}, P_{N-K+2}, \dots, P_N\}
+\end{align}
+For neural network training, MinMax normalization is fit \textit{exclusively} on $\mathcal{T}_{\text{train}}$:
+\begin{equation}
+P_{t,\text{scaled}} = \frac{P_t - \min(\mathcal{T}_{\text{train}})}{\max(\mathcal{T}_{\text{train}}) - \min(\mathcal{T}_{\text{train}})} \label{eq:minmax}
+\end{equation}
+Observations in $\mathcal{T}_{\text{test}}$ are transformed using the fixed parameters $\min(\mathcal{T}_{\text{train}})$ and $\max(\mathcal{T}_{\text{train}})$, preventing test-set information from influencing the training phase.
+
+\subsection{Statistical Forecasting: AIC-Guided ARIMA}
+The Auto-Regressive Integrated Moving Average model combines autoregression of order $p$, differencing of degree $d$, and moving average error correction of order $q$, denoted $\text{ARIMA}(p, d, q)$. Operating on the price series $P_t$, the general formulation is expressed using the backshift operator $B$ ($B^k P_t = P_{t-k}$):
+\begin{equation}
+\left( 1 - \sum_{i=1}^{p} \phi_i B^i \right) (1 - B)^d P_t = c + \left( 1 + \sum_{j=1}^{q} \theta_j B^j \right) \epsilon_t \label{eq:arima}
+\end{equation}
+where $\phi_i$ are autoregressive coefficients, $\theta_j$ are moving average coefficients, $c$ is a constant drift term, and $\epsilon_t \sim \mathcal{W}\mathcal{N}(0, \sigma_\epsilon^2)$ denotes white noise residuals.
+
+To avoid subjective parameter selection, the system performs a grid search over parsimonious candidate orders:
+\begin{equation}
+\Omega = \{(1,1,0), (0,1,1), (1,1,1), (2,1,0), (1,1,2), (1,0,0)\}
+\end{equation}
+For each order $(p, d, q) \in \Omega$, the model is fitted on $\mathcal{T}_{\text{train}}$ via Maximum Likelihood Estimation (MLE), and its Akaike Information Criterion is computed:
+\begin{equation}
+\text{AIC} = 2k - 2\ln(\hat{L}) \label{eq:aic}
+\end{equation}
+where $k = p + q + 1$ denotes the number of estimated parameters and $\hat{L}$ is the maximized likelihood value. The parameter order $(p^*, d^*, q^*)$ that minimizes AIC is selected. The chosen specification is evaluated on $\mathcal{T}_{\text{test}}$, and then refit on the full dataset $\{P_1, \dots, P_N\}$ to project future price paths for $H \in \{7, 14, 30\}$ days. The workflow is formalized in Algorithm~\ref{alg:arima}.
+
+\begin{algorithm}[htbp]
+\caption{AIC-Guided ARIMA Order Selection and Forecasting}
+\label{alg:arima}
+\begin{algorithmic}[1]
+\Require Chronological price series $\mathcal{D} = \{P_1, \dots, P_N\}$, test horizon $H_{\text{test}}$, forecast horizon $H$
+\Ensure Best order $(p^*, d^*, q^*)$, test predictions $\hat{Y}_{\text{test}}$, future projections $\hat{Y}_{\text{future}}$, metrics
+\State Partition $\mathcal{D}$ chronologically into $\mathcal{T}_{\text{train}}$ and $\mathcal{T}_{\text{test}}$ where $|\mathcal{T}_{\text{test}}| = K$
+\State Set $\text{best\_aic} \leftarrow \infty$, $\text{best\_order} \leftarrow (1, 1, 0)$
+\State Candidate orders $\Omega \leftarrow \{(1,1,0), (0,1,1), (1,1,1), (2,1,0), (1,1,2), (1,0,0)\}$
+\For{each $(p, d, q) \in \Omega$}
+    \Try
+        \State Fit $\mathcal{M} \leftarrow \text{ARIMA}(\mathcal{T}_{\text{train}}, \text{order}=(p, d, q))$
+        \If{$\text{AIC}(\mathcal{M}) < \text{best\_aic}$}
+            \State $\text{best\_aic} \leftarrow \text{AIC}(\mathcal{M})$, $\text{best\_order} \leftarrow (p, d, q)$, $\mathcal{M}^* \leftarrow \mathcal{M}$
+        \EndIf
+    \Catch{Exception}
+        \State Continue
+    \EndTry
+\EndFor
+\State Generate test predictions: $\hat{Y}_{\text{test}} \leftarrow \mathcal{M}^*.\text{forecast}(\text{steps}=K)$
+\State Compute test evaluation metrics: $\text{MAE}, \text{RMSE}, \text{MAPE}$ comparing $\mathcal{T}_{\text{test}}$ and $\hat{Y}_{\text{test}}$
+\State Fit model on full series: $\mathcal{M}_{\text{full}} \leftarrow \text{ARIMA}(\mathcal{D}, \text{order}=\text{best\_order})$
+\State Generate future forecast: $\hat{Y}_{\text{future}} \leftarrow \mathcal{M}_{\text{full}}.\text{forecast}(\text{steps}=H)$
+\State \Return $\text{best\_order}, \hat{Y}_{\text{test}}, \hat{Y}_{\text{future}}, \{\text{MAE}, \text{RMSE}, \text{MAPE}\}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Sequential Deep Learning: LSTM and Bi-LSTM}
+To model non-linear temporal dynamics, the system constructs sequential sliding input windows of fixed length $W = \min(7, \max(3, \lfloor |\mathcal{T}_{\text{train}}| / 4 \rfloor))$. Given the scaled training sequence $\{x_1, x_2, \dots, x_{N-K}\}$, each training sample pairs an input vector $X_i \in \mathbb{R}^{W \times 1}$ with a target scalar $y_i = x_{i+W}$:
+\begin{equation}
+X_i = [x_i, x_{i+1}, \dots, x_{i+W-1}]^T, \quad y_i = x_{i+W} \label{eq:sliding_win}
+\end{equation}
+
+\subsubsection{Unidirectional LSTM}
+The standard LSTM cell maintains a hidden state $h_t$ and cell state $C_t$. For each step $t$ in the input window, the cell updates its internal states according to:
+\begin{align}
+f_t &= \sigma(W_f x_t + U_f h_{t-1} + b_f) \label{eq:lstm_forget} \\
+i_t &= \sigma(W_i x_t + U_i h_{t-1} + b_i) \label{eq:lstm_input} \\
+\tilde{C}_t &= \tanh(W_c x_t + U_c h_{t-1} + b_c) \label{eq:lstm_cand} \\
+C_t &= f_t \odot C_{t-1} + i_t \odot \tilde{C}_t \label{eq:lstm_cell} \\
+o_t &= \sigma(W_o x_t + U_o h_{t-1} + b_o) \label{eq:lstm_output} \\
+h_t &= o_t \odot \tanh(C_t) \label{eq:lstm_hidden}
+\end{align}
+where $\sigma(\cdot)$ is the sigmoid activation function, $\odot$ denotes the Hadamard (element-wise) product, $W$ and $U$ represent input and recurrent weight matrices, and $b$ denotes bias vectors.
+
+\subsubsection{Bidirectional LSTM}
+The Bidirectional LSTM processes the input window $X_i$ across two independent recurrent layers: a forward layer that parses sequences chronologically from $t=1$ to $W$, and a backward layer that parses sequences in reverse from $t=W$ down to $1$:
+\begin{align}
+\vec{h}_t &= \text{LSTM}_{\text{forward}}(x_t, \vec{h}_{t-1}) \\
+\overleftarrow{h}_t &= \text{LSTM}_{\text{backward}}(x_t, \overleftarrow{h}_{t+1}) \\
+h_t &= [\vec{h}_t \,\|\, \overleftarrow{h}_t] \label{eq:bilstm_concat}
+\end{align}
+The concatenated hidden state $h_t \in \mathbb{R}^{2d}$ captures both antecedent momentum and prospective structural shifts.
+
+\subsubsection{Network Topology and Multi-Step Recursive Forecasting}
+The neural network architecture consists of:
+\begin{enumerate}
+    \item Input layer: Tensor shape $(W, 1)$.
+    \item Recurrent layer: 32 units (LSTM or Bi-LSTM) with $\tanh$ activation.
+    \item Fully connected layer: Dense layer with 16 units and ReLU activation.
+    \item Output layer: Dense linear projection layer with 1 unit producing the scaled price estimate.
+\end{enumerate}
+The model is compiled with the Adam optimizer and Mean Squared Error (MSE) loss, trained over 25 epochs with batch size 8. Fixed random seeds (seed 42) guarantee experimental reproducibility. Multi-step forecasting is performed recursively: each predicted value is appended to the input window while the oldest value is discarded, as detailed in Algorithm~\ref{alg:lstm}.
+
+\begin{algorithm}[htbp]
+\caption{Sliding-Window Deep Learning and Recursive Multi-Step Forecasting}
+\label{alg:lstm}
+\begin{algorithmic}[1]
+\Require Series $\mathcal{D} = \{P_1, \dots, P_N\}$, test horizon $K$, forecast horizon $H$, bidirectional flag $B$
+\Ensure Test predictions $\hat{Y}_{\text{test}}$, future projections $\hat{Y}_{\text{future}}$, metrics
+\State Partition chronologically: $\mathcal{T}_{\text{train}} = \{P_1, \dots, P_{N-K}\}$, $\mathcal{T}_{\text{test}} = \{P_{N-K+1}, \dots, P_N\}$
+\State Fit $\text{Scaler} \leftarrow \text{MinMaxScaler}(0, 1)$ on $\mathcal{T}_{\text{train}}$ only
+\State Scale full dataset: $X_{\text{scaled}} \leftarrow \text{Scaler.transform}(\mathcal{D})$
+\State Set window size $W \leftarrow \min(7, \max(3, \lfloor |\mathcal{T}_{\text{train}}| / 4 \rfloor))$
+\State Construct sliding windows $(X_{\text{train}}, y_{\text{train}})$ from $X_{\text{scaled}}[1 \dots N-K]$
+\State Build model: Input($(W, 1)$) $\to$ (Bi-LSTM if $B$ else LSTM, 32 units) $\to$ Dense(16, ReLU) $\to$ Dense(1)
+\State Train model on $(X_{\text{train}}, y_{\text{train}})$ for 25 epochs (optimizer=Adam, loss=MSE)
+\State \textbf{Test Evaluation:} Seed window $\mathcal{W}_{\text{eval}} \leftarrow X_{\text{scaled}}[N-K-W+1 \dots N-K]$
+\For{$t = 1$ to $K$}
+    \State $\hat{y}_{\text{scaled}} \leftarrow \text{model.predict}(\mathcal{W}_{\text{eval}})$
+    \State Append $\hat{y}_{\text{scaled}}$ to test buffer, update $\mathcal{W}_{\text{eval}} \leftarrow [\mathcal{W}_{\text{eval}}[2\dots W], \hat{y}_{\text{scaled}}]$
+\EndFor
+\State Inverse scale test predictions: $\hat{Y}_{\text{test}} \leftarrow \text{Scaler.inverse\_transform}(\text{buffer})$
+\State Compute MAE, RMSE, MAPE on $\mathcal{T}_{\text{test}}$ and $\hat{Y}_{\text{test}}$
+\State \textbf{Future Forecasting:} Seed window $\mathcal{W}_{\text{future}} \leftarrow X_{\text{scaled}}[N-W+1 \dots N]$
+\For{$t = 1$ to $H$}
+    \State $\hat{y}_{\text{scaled}} \leftarrow \text{model.predict}(\mathcal{W}_{\text{future}})$
+    \State Append $\hat{y}_{\text{scaled}}$ to future buffer, update $\mathcal{W}_{\text{future}} \leftarrow [\mathcal{W}_{\text{future}}[2\dots W], \hat{y}_{\text{scaled}}]$
+\EndFor
+\State Inverse scale future forecast: $\hat{Y}_{\text{future}} \leftarrow \text{Scaler.inverse\_transform}(\text{future buffer})$
+\State \Return $\hat{Y}_{\text{test}}, \hat{Y}_{\text{future}}, \{\text{MAE}, \text{RMSE}, \text{MAPE}\}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Implementation Details}
+
+\subsection{SQLite Persistence and Idempotent Synchronization}
+The persistence module (\texttt{src/database.py}) uses Python's built-in \texttt{sqlite3} library with \texttt{sqlite3.Row} factory mappings. To prevent table corruption, database initialization utilizes `CREATE TABLE IF NOT EXISTS`. Synchronization of historical series leverages SQLite's UPSERT syntax:
+\begin{lstlisting}[language=SQL]
+INSERT INTO historical_prices (coin_id, date, timestamp, price_inr)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(coin_id, date) DO UPDATE SET
+    timestamp = excluded.timestamp,
+    price_inr = excluded.price_inr;
+\end{lstlisting}
+This query ensures that repeated invocations for overlapping timeframes maintain idempotent records without creating duplicate rows or altering the primary key sequence.
+
+\subsection{Market Data Service and Rate-Limit Handling}
+The CoinGecko client (\texttt{src/market\_data.py}) encapsulates HTTP communication within the \texttt{CoinGeckoMarketService} class. To mitigate HTTP 429 errors from CoinGecko's public rate limits (10--30 calls/minute), the service implements an in-memory dictionary cache with a 60-second TTL. When a live request returns HTTP 429 or encounters a network timeout, the client falls back to cached prices and returns a structured response containing an informative warning. Hardcoded or artificial prices are never substituted, ensuring data integrity.
+
+\subsection{Interactive Streamlit Web Dashboard}
+The graphical interface (\texttt{src/app.py}) is implemented in Streamlit and structured around three primary views accessible via the sidebar navigation:
+\begin{itemize}
+    \item \textbf{Module 1 (Portfolio Tracker):} Displays four summary metric cards (Total Portfolio Value, Holdings Count, Largest Asset Allocation, Base Currency), a tabular breakdown of holdings with live valuations, a Plotly donut chart depicting percentage concentration, and controls for adding or modifying holdings.
+    \item \textbf{Module 2 (Historical Analysis):} Provides timeframe selection presets (7 Days, 30 Days, 90 Days, 180 Days, 1 Year, or Custom Date Range), a synchronization button to ingest and store data from CoinGecko, 9 performance and volatility metric cards, an interactive Plotly price line chart with range sliders, a color-coded daily returns bar chart, and a clean CSV dataset export button.
+    \item \textbf{Module 3 (Price Forecasting):} Provides controls to select any asset with stored database records, configure forecast horizons (7, 14, or 30 days), and select models (ARIMA, LSTM, Bi-LSTM, or Compare All Models). Visualizations include out-of-sample actual vs.\ predicted curves, future forecast trajectories, error metric cards, validation detail tables, and a model comparison leaderboard.
+\end{itemize}
+
+\subsection{Automated Testing Suite}
+To ensure code quality and maintain regression integrity, the system includes an automated test suite executed via \texttt{pytest}. The suite comprises 80 tests organized across six modules:
+\begin{itemize}
+    \item \texttt{test\_portfolio.py} (19 tests): Verifies valuation math, total accumulation, weight normalization, and empty/zero-value edge cases.
+    \item \texttt{test\_database.py} (13 tests): Tests SQLite CRUD operations, constraints, UPSERT deduplication, and date range filtering.
+    \item \texttt{test\_market\_data.py} (14 tests): Validates API query parsing, in-memory caching, HTTP 429 fallbacks, and network timeout handling using unittest mocks.
+    \item \texttt{test\_historical\_analysis.py} (15 tests): Tests chronological sorting, duplicate date removal, return calculations, zero-predecessor guards, and summary statistics.
+    \item \texttt{test\_forecasting.py} (14 tests): Tests chronological train/test splitting, MinMax scaling isolation, evaluation metric calculations, ARIMA AIC grid search, LSTM/Bi-LSTM execution, and comparative leaderboards.
+    \item \texttt{test\_streamlit\_compat.py} (5 tests): Verifies Streamlit component parameter compatibility, database imports, and navigation integrity.
+\end{itemize}
+All 80 tests pass without regression, providing a verified foundation for experimental evaluation.

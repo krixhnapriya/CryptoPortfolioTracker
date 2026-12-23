@@ -41,6 +41,7 @@ from src.forecasting import (
     run_model_comparison,
     ForecastResult,
 )
+from src.risk_dashboard import render_risk_dashboard
 
 
 def format_inr(value: float | None) -> str:
@@ -1060,6 +1061,7 @@ def main():
             "💼 Portfolio Tracker (Module 1)",
             "📈 Historical Analysis (Module 2)",
             "🔮 Price Forecasting (Module 3)",
+            "🛡️ Risk Score & SHAP (Module 4)",
         ],
         index=0,
     )
@@ -1070,8 +1072,10 @@ def main():
         render_portfolio_dashboard()
     elif active_page == "📈 Historical Analysis (Module 2)":
         render_historical_dashboard()
-    else:
+    elif active_page == "🔮 Price Forecasting (Module 3)":
         render_forecasting_dashboard()
+    else:
+        render_risk_dashboard()
 
 
 if __name__ == "__main__":

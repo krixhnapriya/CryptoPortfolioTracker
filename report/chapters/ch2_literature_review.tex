@@ -1,0 +1,84 @@
+\chapter{LITERATURE REVIEW}
+
+\section{Introduction}
+This chapter examines published academic literature and foundational methodologies relevant to the functional modules of the Crypto Portfolio Tracker: modern portfolio theory, cryptocurrency market characteristics, statistical time-series modeling, sequential deep learning architectures (LSTM and Bi-LSTM), and time-series validation protocols. The objective of this review is to evaluate established techniques, identify operational limitations in current systems, and clearly define the research and engineering gaps addressed by this project.
+
+\section{Related Work}
+
+\subsection{Cryptocurrency Portfolio Management Systems}
+Portfolio management originated with the Modern Portfolio Theory (MPT) established by Markowitz \cite{markowitz1952portfolio}. MPT demonstrates that asset allocation should balance expected return against portfolio variance, highlighting the critical role of diversification in reducing unsystematic risk. In conventional financial markets, assets exhibit relatively stable correlation matrices and follow macroeconomic business cycles \cite{campbell1997econometrics}. 
+
+However, when applied to digital assets, portfolio tracking encounters unique structural characteristics \cite{woebbeking2021impact}. Cryptocurrencies exhibit fat-tailed return distributions, extreme kurtosis, and sudden regime shifts. Fang et al.\ \cite{fang2022cryptocurrency} studied cryptocurrency portfolio management using deep reinforcement learning, concluding that continuous volatility and liquidity fragmentation necessitate real-time price updates and dynamic rebalancing. Despite the proliferation of consumer tracking applications, most existing tools act solely as static ledgers. They fail to explicitly separate concentration risk (weight percentage) from profit-and-loss performance, and rarely provide embedded statistical tools to analyze daily return distributions \cite{woebbeking2021impact}.
+
+\subsection{Statistical Time-Series Forecasting in Crypto Markets}
+Time-series forecasting has historically relied on the Box-Jenkins methodology \cite{box2015time}. The Auto-Regressive Integrated Moving Average (ARIMA) model remains a gold standard for linear stationary processes. In an $\text{ARIMA}(p, d, q)$ model, the parameter $p$ specifies the number of autoregressive lag terms, $d$ denotes the degree of differencing required to achieve stationarity, and $q$ represents the order of the moving average of prior forecast errors.
+
+Akaike \cite{akaike1974aic} introduced the Akaike Information Criterion (AIC) to resolve the trade-off between model fit and parameter complexity, penalizing over-parameterized models that overfit training noise. Hyndman and Athanasopoulos \cite{hyndman2021forecasting} emphasized that automated, parsimonious grid search guided by AIC is essential for robust time-series forecasting. 
+
+In cryptocurrency research, McNally et al.\ \cite{mcnally2018predicting} evaluated ARIMA against machine learning models for Bitcoin price prediction. They demonstrated that while ARIMA is computationally efficient and provides mathematically interpretable parameters, its linear assumptions struggle to capture the sharp non-linear shocks characteristic of digital asset markets. This finding highlights the need to pair statistical models with non-linear neural networks in a comparative benchmark.
+
+\subsection{Deep Recurrent Architectures (LSTM \& Bi-LSTM)}
+To overcome the linear limitations of classical models, recurrent neural architectures have been widely investigated for financial forecasting. Standard Recurrent Neural Networks (RNNs) suffer from vanishing and exploding gradients when trained over extended sequences via Backpropagation Through Time (BPTT). Hochreiter and Schmidhuber \cite{hochreiter1997lstm} introduced Long Short-Term Memory (LSTM) networks, which incorporate an internal memory cell regulated by input, forget, and output gates. These gating mechanisms enable LSTMs to selectively retain or discard information over long temporal sequences, making them well-suited for modeled financial momentum.
+
+Graves and Schmidhuber \cite{graves2005bilstm} extended this concept by developing Bidirectional LSTM (Bi-LSTM) networks. While standard LSTMs process sequences in chronological forward order, Bi-LSTMs employ two separate hidden layers that process the input sequence simultaneously in forward and backward temporal directions. Sankar et al.\ \cite{sankar2022bilstm} demonstrated that Bi-LSTM models achieve superior feature extraction in volatile cryptocurrency environments by capturing both preceding momentum and structural pattern reversals.
+
+Sebasti{\~a}o and Godinho \cite{sebastiao2021forecasting} and Shah et al.\ \cite{shah2021comparative} conducted extensive comparative studies evaluating machine learning and deep learning models on digital asset prices. Their results indicated that while deep recurrent models frequently achieve lower out-of-sample error compared to linear models, their performance depends heavily on sequence construction, window sizing, and proper regularization to avoid overfitting short-term noise.
+
+\subsection{Evaluation Metrics and Prevention of Data Leakage}
+A persistent challenge in financial machine learning is the integrity of the evaluation framework. L{\'o}pez de Prado \cite{lopezdeprado2018advances} critically analyzed widespread methodology flaws in financial machine learning, notably \textit{look-ahead data leakage}. In standard cross-validation, observations are frequently shuffled at random or preprocessed collectively (e.g., global MinMax scaling). When applied to time series, this allows future market information to leak into the training partition, creating unrealistically low error rates during testing that degrade catastrophically in production.
+
+To ensure empirical validity, time-series splitting must strictly preserve chronological order: training data must strictly precede test data in time, and all feature scalers must be fitted exclusively on the training partition \cite{hyndman2021forecasting, lopezdeprado2018advances}. Furthermore, model evaluation must utilize standardized, scale-sensitive and scale-independent metrics:
+\begin{itemize}
+    \item \textbf{Mean Absolute Error (MAE):} Measures average absolute error magnitude directly in currency units (INR), offering immediate interpretability.
+    \item \textbf{Root Mean Squared Error (RMSE):} Squaring individual errors heavily penalizes large unexpected price deviations and volatility spikes \cite{hyndman2021forecasting}.
+    \item \textbf{Mean Absolute Percentage Error (MAPE):} Normalizes error magnitudes relative to actual price levels, facilitating comparison across assets of varying scale, provided division by zero is safely guarded.
+\end{itemize}
+
+\subsection{Summary of Related Work}
+Table~\ref{tab:lit_summary} synthesizes the key literature reviewed and highlights the specific architectural components and methodological practices incorporated into the Crypto Portfolio Tracker framework.
+
+\begin{table}[htbp]
+\caption{Summary of related work and its relevance to the project}
+\label{tab:lit_summary}
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{2.8cm} p{4.8cm} X@{}}
+\toprule
+\textbf{Reference} & \textbf{Core Research Focus} & \textbf{Relevance to This Project} \\
+\midrule
+Markowitz (1952) \cite{markowitz1952portfolio} & Modern Portfolio Theory and risk-return trade-offs & Mathematical basis for asset allocation weights and concentration tracking \\
+\addlinespace
+Box et al.\ (2015) \cite{box2015time} & ARIMA time-series modeling and parameter estimation & Implementation of linear statistical benchmark in Module 3 \\
+\addlinespace
+Akaike (1974) \cite{akaike1974aic} & Akaike Information Criterion for model selection & Parsimonious grid search algorithm for selecting optimal $(p, d, q)$ order \\
+\addlinespace
+Hochreiter and Schmidhuber (1997) \cite{hochreiter1997lstm} & Long Short-Term Memory (LSTM) recurrent networks & Design of gated memory recurrent architecture for non-linear price sequences \\
+\addlinespace
+Graves and Schmidhuber (2005) \cite{graves2005bilstm} & Bidirectional recurrent neural network processing & Implementation of Bi-LSTM layer to capture forward and backward sequence dependencies \\
+\addlinespace
+L{\'o}pez de Prado (2018) \cite{lopezdeprado2018advances} & Financial machine learning, data leakage, and backtest integrity & Strict enforcement of chronological splitting and isolated feature scaling \\
+\addlinespace
+McNally et al.\ (2018) \cite{mcnally2018predicting} & Machine learning and ARIMA comparisons on Bitcoin & Rationale for side-by-side comparative benchmarking \\
+\addlinespace
+Sankar et al.\ (2022) \cite{sankar2022bilstm} & Bidirectional LSTM for cryptocurrency trend prediction & Formulation of multi-step recursive forecasting architecture \\
+\addlinespace
+Woebbeking (2021) \cite{woebbeking2021impact} & Cryptocurrency volatility, drawdowns, and portfolio risk & Statistical return formulations ($R_t$) and volatility metrics in Module 2 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Research Gap}
+While individual components of cryptocurrency tracking and predictive modeling have been investigated in academic literature and commercial products, the following gaps persist:
+
+\begin{enumerate}
+    \item \textbf{Fragmentation Across Tools:} Existing software solutions typically fall into two disconnected categories: commercial portfolio trackers that lack advanced predictive and descriptive statistics, or standalone machine learning scripts that do not integrate persistent portfolio tracking. A unified framework combining relational holdings persistence, live spot valuations in INR, historical volatility profiling, and forward-looking price models is rarely provided in an open, lightweight desktop architecture.
+    \item \textbf{Widespread Look-Ahead Data Leakage in Forecasting Demonstrations:} Many public forecasting implementations apply preprocessing transformations (such as `MinMaxScaler`) globally across entire datasets prior to train/test partitioning, or employ randomized $K$-fold cross-validation. This introduces look-ahead data leakage, corrupting out-of-sample evaluation validity.
+    \item \textbf{Lack of Unified Comparative Model Leaderboards:} Studies frequently evaluate either statistical models (ARIMA) or deep learning architectures (LSTM/Bi-LSTM) in isolation, often under differing evaluation horizons and dataset splits. Few systems execute these disparate model classes concurrently on identical chronological splits to produce an objective, side-by-side performance leaderboard.
+    \item \textbf{Unchecked Multi-Step Error Propagation:} Predictive applications often present multi-step point forecasts without documenting the recursive estimation mechanism or acknowledging the natural compounding of forecast variance over extended horizons (14 to 30 days).
+\end{enumerate}
+
+The Crypto Portfolio Tracker directly addresses these gaps by implementing a modular, transparent, and reproducible system that enforces strict chronological data integrity and pairs statistical modeling with deep learning under standardized evaluation metrics.
+
+\section{Summary}
+The literature confirms that robust cryptocurrency portfolio management requires real-time valuation, empirical return analysis, and predictive modeling that accounts for extreme volatility. Furthermore, rigorous financial machine learning demands chronological train/test isolation, parsimonious parameter selection (AIC), and multi-model benchmarking. These insights directly inform the system architecture and mathematical methodologies detailed in Chapter~3.

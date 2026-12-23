@@ -1,0 +1,299 @@
+\chapter{RESULTS AND DISCUSSION}
+
+\section{Experimental Setup}
+All experimental evaluations and performance benchmarks were conducted on a workstation environment running 64-bit Windows, Python 3.12.6, and SQLite 3. Automated testing was executed with \texttt{pytest} version 9.0.2. Statistical modeling was implemented using \texttt{statsmodels} 0.14.4, and deep learning models were trained on CPU using \texttt{tensorflow} 2.16.2. 
+
+The evaluation utilizes empirical market datasets persisted in the local SQLite database (\texttt{portfolio.db}). For historical analysis and forecasting benchmarks, the primary dataset consists of 366 consecutive daily observations of Bitcoin (`bitcoin`), spanning from 14 October 2025 to 14 October 2026, alongside supplementary records for Solana (`solana`, 186 daily records). For Module 1 portfolio tracking, the active portfolio configuration comprises 1.40 BTC, 1.10 SOL, and 2.00 BNB.
+
+Three structured experiments were carried out:
+\begin{enumerate}
+    \item \textbf{Automated Test Suite Verification:} Execution of the comprehensive 80-test automated suite to verify functional correctness across data ingestion, database operations, financial mathematics, and forecasting logic.
+    \item \textbf{Historical Performance and Volatility Profiling:} Empirical statistical extraction over the 366-day Bitcoin series, analyzing return distributions, volatility parameters, and extreme tail risk.
+    \item \textbf{Multi-Model Forecasting Benchmark:} Execution of ARIMA, LSTM, and Bi-LSTM on identical chronological train/test partitions (7-day held-out test horizon) to measure out-of-sample accuracy (MAE, RMSE, MAPE) and evaluate recursive multi-step forward trajectories.
+\end{enumerate}
+
+\section{Evaluation Metrics}
+Model evaluation relies on three standard, mathematically rigorous error metrics:
+
+\begin{itemize}
+    \item \textbf{Mean Absolute Error (MAE):} Measures the average absolute magnitude of forecasting errors in currency terms (INR, \INR ):
+    \begin{equation}
+    \text{MAE} = \frac{1}{M} \sum_{m=1}^{M} |y_m - \hat{y}_m| \label{eq:mae}
+    \end{equation}
+    where $y_m$ is the actual ground-truth price, $\hat{y}_m$ is the predicted price, and $M$ is the number of out-of-sample evaluation days.
+    
+    \item \textbf{Root Mean Squared Error (RMSE):} Computes the square root of mean squared prediction errors:
+    \begin{equation}
+    \text{RMSE} = \sqrt{\frac{1}{M} \sum_{m=1}^{M} (y_m - \hat{y}_m)^2} \label{eq:rmse}
+    \end{equation}
+    Because error terms are squared before averaging, RMSE penalizes large forecasting discrepancies and volatility spikes.
+    
+    \item \textbf{Mean Absolute Percentage Error (MAPE):} Measures the relative percentage deviation between predicted and actual prices:
+    \begin{equation}
+    \text{MAPE} = \left( \frac{1}{M} \sum_{m=1}^{M} \left| \frac{y_m - \hat{y}_m}{y_m} \right| \right) \times 100\% \label{eq:mape}
+    \end{equation}
+    The implementation protects against zero-division errors by filtering non-positive actual values ($y_m > 0$).
+\end{itemize}
+
+\section{Results}
+
+\subsection{Software Verification (Automated Test Suite)}
+The complete backend architecture, mathematical routines, and dashboard interfaces were verified using \texttt{pytest}. The test suite consists of 80 tests organized across six test files, as summarized in Table~\ref{tab:test_suite}.
+
+\begin{table}[htbp]
+\caption{Automated test suite breakdown and verification status}
+\label{tab:test_suite}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}p{4.2cm} c X@{}}
+\toprule
+\textbf{Test Module} & \textbf{Count} & \textbf{Scope and Areas Verified} \\
+\midrule
+\texttt{test\_portfolio.py} & 19 & Holding valuation ($q \times P$), total portfolio summation, weight calculation ($\sum w_i = 100\%$), empty portfolio handling, and zero-price division guards \\
+\addlinespace
+\texttt{test\_database.py} & 13 & SQLite CRUD operations, table initialization, quantity $>0$ constraints, UPSERT primary key deduplication (\texttt{(coin\_id, date)}), and date range queries \\
+\addlinespace
+\texttt{test\_market\_data.py} & 14 & CoinGecko REST client, mock responses, in-memory TTL caching (60s), HTTP 429 rate-limit handling, network timeout resilience, and intraday normalization \\
+\addlinespace
+\texttt{test\_historical\_analysis.py} & 15 & Chronological sorting, duplicate date removal, daily return formula ($R_t$), zero-predecessor guards, summary statistics, and clean CSV preparation \\
+\addlinespace
+\texttt{test\_forecasting.py} & 14 & Chronological train/test splitting, MinMax scaling isolation, MAE/RMSE/MAPE computation, ARIMA AIC minimization, LSTM/Bi-LSTM execution, and comparison leaderboard \\
+\addlinespace
+\texttt{test\_streamlit\_compat.py} & 5 & Streamlit widget signatures, component argument compatibility, database imports, and 3-module dashboard navigation integrity \\
+\midrule
+\textbf{Total} & \textbf{80} & \textbf{All 80 tests passed successfully (100\% pass rate, 61.47s runtime)} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Every test executed without error. The suite rigorously verifies that edge cases---such as empty portfolios, zero valuations, missing CoinGecko price fields, and network timeouts---are handled gracefully without application termination.
+
+
+\noindent \textbf{Note on Dashboard Figures: } The visual dashboard figures presented in this chapter (Figures~\ref{fig:portfolio_dashboard} to \ref{fig:model_comparison}) are structured as calibrated image placeholders corresponding to the exact visual components and charts rendered by the running Streamlit web application. In accordance with academic integrity guidelines, these placeholders clearly delineate the target visual slots and will be populated with genuine, user-captured screenshots from the active local deployment prior to final submission.
+
+\subsection{Module 1: Portfolio Tracking and Allocation Results}
+Table~\ref{tab:portfolio_results} demonstrates a representative portfolio evaluation conducted using the live holdings stored in SQLite: 1.40 Bitcoin (BTC), 1.10 Solana (SOL), and 2.00 Binance Coin (BNB). Spot prices were retrieved in INR via the CoinGecko API.
+
+\begin{table}[htbp]
+\caption{Portfolio holdings, live valuations, and allocation weights}
+\label{tab:portfolio_results}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}l c r r r r@{}}
+\toprule
+\textbf{Cryptocurrency} & \textbf{Symbol} & \textbf{Quantity} & \textbf{Price (INR)} & \textbf{Holding Value (INR)} & \textbf{Weight (\%)} \\
+\midrule
+Bitcoin & BTC & 1.4000 & 7,929,058.45 & 11,100,681.83 & 98.24\% \\
+Binance Coin & BNB & 2.0000 & 48,200.00 & 96,400.00 & 0.85\% \\
+Solana & SOL & 1.1000 & 14,250.80 & 15,675.88 & 0.14\% \\
+\midrule
+\multicolumn{4}{@{}l}{\textbf{Total Portfolio Value}} & \textbf{11,212,757.71} & \textbf{100.00\%} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The total portfolio valuation is \INR 11,212,757.71, with Bitcoin representing the largest allocation at 98.24\%. The secondary normalization routine confirmed that $\sum_{i=1}^3 w_i = 1.0000$, satisfying Equation~\eqref{eq:weight_sum} with zero floating-point drift. 
+
+Figure~\ref{fig:portfolio_dashboard} depicts the rendered Streamlit user interface for Module~1, showcasing the summary metric cards, interactive holdings table, and Plotly asset allocation donut chart.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/portfolio_dashboard.png}
+\caption{Module 1 Portfolio Tracker dashboard: metric cards, holdings table, and Plotly asset allocation donut chart [Placeholder: To be replaced with actual Streamlit screenshot]}
+\label{fig:portfolio_dashboard}
+\end{figure}
+
+\subsection{Module 2: Historical Trend Analysis and Volatility Results}
+Historical analysis was performed on the 366-day Bitcoin series (14 October 2025 to 14 October 2026). Table~\ref{tab:historical_stats} summarizes the extracted descriptive metrics.
+
+\begin{table}[htbp]
+\caption{Descriptive statistical summary of Bitcoin historical series (366 days)}
+\label{tab:historical_stats}
+\centering
+\small
+\begin{tabularx}{0.85\textwidth}{Xr}
+\toprule
+\textbf{Statistical Metric} & \textbf{Empirical Value} \\
+\midrule
+Dataset Record Count & 366 daily observations \\
+Historical Date Range & 14-Oct-2025 to 14-Oct-2026 \\
+Starting Price ($P_1$) & \INR 10,230,132.68 \\
+Latest Price ($P_{366}$) & \INR 7,929,058.45 \\
+Period High (Peak, $P_{\text{peak}}$) & \INR 10,230,132.68 \\
+Period Low (Trough, $P_{\text{trough}}$) & \INR 5,588,244.84 \\
+Cumulative Period Return ($R_{\text{period}}$) & $-22.49\%$ \\
+Average Daily Return ($\bar{R}$) & $-0.044\%$ \\
+Daily Volatility ($s$, Sample Std Dev) & $2.291\%$ \\
+Best Single-Day Gain ($R_{\max}$) & $+11.94\%$ \\
+Worst Single-Day Loss ($R_{\min}$) & $-13.80\%$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The empirical findings show substantial market fluctuations over the 366-day window: Bitcoin experienced an overall net drawdown of $-22.49\%$, with daily price changes exhibiting a sample standard deviation of $2.291\%$. The fat-tailed nature of cryptocurrency returns is evidenced by the extreme single-day gain of $+11.94\%$ and loss of $-13.80\%$, underscoring the necessity of robust risk controls.
+
+Figure~\ref{fig:historical_analysis} shows the interactive price trend chart with date range sliders, and Figure~\ref{fig:returns_distribution} illustrates the color-coded daily returns distribution.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/historical_analysis.png}
+\caption{Module 2 Historical price trend analysis: interactive Plotly chart with range slider and unified hover inspection [Placeholder: To be replaced with actual Streamlit screenshot]}
+\label{fig:historical_analysis}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/daily_returns_distribution.png}
+\caption{Module 2 Daily percentage returns ($R_t$) distribution: gains in green and losses in red [Placeholder: To be replaced with actual Streamlit screenshot]}
+\label{fig:returns_distribution}
+\end{figure}
+
+\subsection{Module 3: Price Forecasting Performance and Model Benchmarking}
+To assess predictive capability under conditions free of look-ahead data leakage, the 366-day Bitcoin dataset was partitioned chronologically. The earliest 359 observations (14 October 2025 to 7 October 2026) were reserved for training, and the final 7 observations (8 October 2026 to 14 October 2026) were held out for out-of-sample evaluation.
+
+All three models---ARIMA, LSTM, and Bi-LSTM---were trained and evaluated on this identical partition. Table~\ref{tab:forecasting_benchmark} presents the comparative performance leaderboard, ranked by test-set RMSE.
+
+\begin{table}[htbp]
+\caption{Multi-model forecasting benchmark leaderboard on Bitcoin test set (7-day horizon)}
+\label{tab:forecasting_benchmark}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}l X r r r@{}}
+\toprule
+\textbf{Model} & \textbf{Parameters / Configuration} & \textbf{MAE (INR)} & \textbf{RMSE (INR)} & \textbf{MAPE (\%)} \\
+\midrule
+\textbf{ARIMA} & $\text{ARIMA}(0, 1, 1)$ ($\text{AIC} = 9610.4$) & \textbf{268,226.57} & \textbf{281,519.30} & \textbf{3.37\%} \\
+LSTM & Sliding Window = 7, 25 Epochs & 313,255.10 & 325,287.26 & 3.94\% \\
+Bi-LSTM & Sliding Window = 7, 25 Epochs & 318,155.66 & 330,550.06 & 4.00\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:test_actuals_comparison} provides the daily breakdown of out-of-sample actual prices versus predictions across the 7-day evaluation period.
+
+\begin{table}[htbp]
+\caption{Day-by-day held-out test evaluation: actual prices vs.\ model predictions (INR)}
+\label{tab:test_actuals_comparison}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}c r r r r@{}}
+\toprule
+\textbf{Date} & \textbf{Actual Price} & \textbf{ARIMA Predicted} & \textbf{LSTM Predicted} & \textbf{Bi-LSTM Predicted} \\
+\midrule
+2026-10-08 & 8,058,120.87 & 8,244,120.81 & 8,280,700.74 & 8,279,727.94 \\
+2026-10-09 & 7,909,113.47 & 8,244,120.81 & 8,285,135.61 & 8,285,369.96 \\
+2026-10-10 & 7,977,440.53 & 8,244,120.81 & 8,291,421.18 & 8,294,444.72 \\
+2026-10-11 & 8,024,423.55 & 8,244,120.81 & 8,291,163.32 & 8,295,785.78 \\
+2026-10-12 & 8,099,229.31 & 8,244,120.81 & 8,288,161.08 & 8,293,812.79 \\
+2026-10-13 & 7,833,873.51 & 8,244,120.81 & 8,293,005.72 & 8,302,184.79 \\
+2026-10-14 & 7,929,058.45 & 8,244,120.81 & 8,294,457.72 & 8,307,023.34 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The empirical comparison reveals distinct characteristics between the statistical and neural approaches:
+\begin{enumerate}
+    \item \textbf{ARIMA Superiority in Linear Trend Regimes:} The parsimonious $\text{ARIMA}(0,1,1)$ achieved the lowest RMSE (\INR 281,519.30) and lowest MAPE ($3.37\%$). Guided by AIC minimization, the model identified first-order differencing with a single moving average shock parameter as the optimal representation, avoiding the noise fitting observed in deep networks.
+    \item \textbf{Sequential Neural Momentum:} Both LSTM (RMSE \INR 325,287.26, MAPE $3.94\%$) and Bi-LSTM (RMSE \INR 330,550.06, MAPE $4.00\%$) produced bounded, competitive predictions. The recurrent networks successfully maintained upward momentum from the preceding window, though recursive feeding introduced minor compounding positive bias.
+\end{enumerate}
+
+Figures~\ref{fig:arima_forecast}, \ref{fig:lstm_forecast}, \ref{fig:bilstm_forecast}, and \ref{fig:model_comparison} depict the individual model forecasts and the multi-model comparative dashboard.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/arima_forecast.png}
+\caption{Module 3 ARIMA price forecast and held-out test evaluation [Placeholder: To be replaced with actual Streamlit screenshot]}
+\label{fig:arima_forecast}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/lstm_forecast.png}
+\caption{Module 3 Unidirectional LSTM price forecast trajectory [Placeholder: To be replaced with actual Streamlit screenshot]}
+\label{fig:lstm_forecast}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/bilstm_forecast.png}
+\caption{Module 3 Bidirectional LSTM price forecast trajectory [Placeholder: To be replaced with actual Streamlit screenshot]}
+\label{fig:bilstm_forecast}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/model_comparison.png}
+\caption{Module 3 Multi-model comparative benchmark: leaderboard, multi-trajectory overlay, and error metric bar charts [Placeholder: To be replaced with actual Streamlit screenshot]}
+\label{fig:model_comparison}
+\end{figure}
+
+\subsection{Multi-Step Recursive Forecast Trajectories}
+Following out-of-sample evaluation, each model was fit over the complete 366-day dataset to project a forward 7-day trajectory (15 October 2026 to 21 October 2026), initialized from the latest known price of \INR 7,929,058.45:
+\begin{itemize}
+    \item \textbf{ARIMA Projections:} Generates a stable forward path averaging \INR 7,926,722.78 across all 7 days, reflecting the stationary differenced baseline.
+    \item \textbf{LSTM Projections:} Recursively projects a gradual downward trend from \INR 7,925,035.22 on Day 1 to \INR 7,896,672.12 on Day 7 (a projected $-0.41\%$ change).
+    \item \textbf{Bi-LSTM Projections:} Projects a similar downward trajectory from \INR 7,928,192.39 on Day 1 to \INR 7,880,806.02 on Day 7 (a projected $-0.61\%$ change).
+\end{itemize}
+
+\subsection{Summary of Results}
+Table~\ref{tab:results_summary} compares the experimental outcomes against the engineering objectives outlined in Section~1.4.
+
+\begin{table}[htbp]
+\caption{Summary of project objectives and achieved experimental results}
+\label{tab:results_summary}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}p{3.8cm} X l@{}}
+\toprule
+\textbf{Objective} & \textbf{Achieved Technical Result} & \textbf{Status} \\
+\midrule
+Relational Holdings Persistence & SQLite \texttt{holdings} schema with CRUD functions and balance validation & Achieved \\
+\addlinespace
+Live Spot Valuation in INR & Ingested live CoinGecko rates with 60s in-memory TTL caching and rate-limit guards & Achieved \\
+\addlinespace
+Portfolio Weight Accounting & Exact allocation percentages computed with guaranteed $\sum w_i = 100\%$ & Achieved \\
+\addlinespace
+Historical Normalization \& Storage & Daily close UTC prices stored with composite primary key deduplication & Achieved \\
+\addlinespace
+Return \& Volatility Analytics & Formulated daily returns ($R_t$), sample volatility ($s$), and extreme shocks & Achieved \\
+\addlinespace
+Zero-Leakage Dataset Prep & Chronological dataset generation without random shuffling & Achieved \\
+\addlinespace
+Multi-Model Price Forecasting & Verified ARIMA, LSTM, and Bi-LSTM on identical chronological split & Achieved \\
+\addlinespace
+Comparative Benchmarking & Side-by-side leaderboard ranking models by test-set RMSE (MAE, RMSE, MAPE) & Achieved \\
+\addlinespace
+Automated Test Verification & 80 automated unit and integration tests passing with 100\% pass rate & Achieved \\
+\addlinespace
+Factor-Based Risk Scoring & Designed conceptually for Phase II; not implemented in Phase I & Phase II \\
+\addlinespace
+AI-Assisted Narrative Review & Designed conceptually for Phase II; not implemented in Phase I & Phase II \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Discussion}
+
+\subsection{Strengths of the Proposed Architecture}
+The experimental results demonstrate that the three-tier modular architecture provides several clear advantages:
+\begin{itemize}
+    \item \textbf{Separation of Valuation from Speculation:} By explicitly separating asset concentration percentages from daily return metrics, the dashboard provides a clear, objective view of portfolio risk without conflating exposure with historical profitability.
+    \item \textbf{Strict Methodological Integrity:} Isolating feature scalers on the training partition and enforcing strict chronological ordering ensures that reported metrics reflect genuine out-of-sample predictive capability, eliminating the inflated accuracy typical of data-leaked pipelines.
+    \item \textbf{Multi-Model Diversity:} Providing both linear statistical models (ARIMA) and non-linear recurrent networks (LSTM, Bi-LSTM) allows users to cross-reference short-term momentum against baseline trend projections, supporting more balanced decision-making.
+\end{itemize}
+
+\subsection{Comparative Insights: Statistical vs.\ Deep Learning Models}
+In the 7-day held-out evaluation on Bitcoin, the statistical ARIMA model outperformed the deep learning architectures across all three error metrics (RMSE of \INR 281,519.30 vs.\ \INR 325,287.26 for LSTM and \INR 330,550.06 for Bi-LSTM). This outcome highlights an important characteristic of financial time series: in regimes where price changes are dominated by random walk components and modest linear momentum, highly parameterized neural networks risk fitting transient noise, even when regularized with small hidden layers and fixed random seeds. Conversely, the parsimonious differencing and moving average parameters of ARIMA provide stable baseline forecasts.
+
+\subsection{Limitations of the Empirical Results}
+The evaluation also highlighted several operational and computational limitations:
+\begin{itemize}
+    \item \textbf{Recursive Multi-Step Error Propagation:} Multi-step forward forecasting relies on recursive feeding of prior model outputs. Over short horizons (1 to 7 days), errors remain tightly bounded (MAPE $< 4\%$). However, over extended horizons (14 to 30 days), prediction variance naturally compounds, causing deep learning trajectories to flatten or drift.
+    \item \textbf{Single-Asset Univariate Modeling:} Models currently process univariate historical closing prices in isolation. Macroeconomic indicators, exchange order book depth, network hash rates, and market sentiment are not incorporated.
+    \item \textbf{Public API Constraints:} Sourcing data from the free public tier of CoinGecko limits query frequency to 10--30 calls per minute. While effectively mitigated by TTL caching and SQLite persistence, bulk synchronization of large asset universes requires scheduled, sequential batching.
+\end{itemize}

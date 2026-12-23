@@ -1,0 +1,16 @@
+\documentclass{article}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\newcommand\algorithmictry{\textbf{try}}
+\newcommand\algorithmiccatch{\textbf{except}}
+\algdef{SE}[TRY]{Try}{EndTry}{\algorithmictry}{\algorithmicend\ \algorithmictry}%
+\algdef{Ce}[TRY]{TRY}{Catch}{EndTry}[1]{\algorithmiccatch\ #1}%
+\begin{document}
+\begin{algorithmic}[1]
+\Try
+  \State test
+\Catch{Exception}
+  \State cont
+\EndTry
+\end{algorithmic}
+\end{document}

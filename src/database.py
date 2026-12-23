@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -45,7 +46,61 @@ def init_db(db_path: Path | str = DATABASE_PATH) -> None:
             )
             """
         )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS risk_assessments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                assessment_timestamp TEXT NOT NULL,
+                portfolio_value_inr REAL NOT NULL,
+                allocation_json TEXT NOT NULL,
+                portfolio_volatility REAL,
+                concentration_hhi REAL,
+                weighted_correlation REAL,
+                normalized_volatility REAL,
+                normalized_concentration REAL,
+                normalized_correlation REAL,
+                risk_score REAL,
+                risk_category TEXT NOT NULL,
+                factor_weights_json TEXT NOT NULL,
+                reweighting_policy TEXT NOT NULL,
+                shap_baseline REAL,
+                shap_values_json TEXT,
+                shap_exact_values_json TEXT,
+                shap_background_version TEXT,
+                shap_background_size INTEGER,
+                shap_explainer_type TEXT,
+                observation_window_start TEXT,
+                observation_window_end TEXT,
+                observation_count INTEGER NOT NULL DEFAULT 0,
+                volatility_ref_min REAL,
+                volatility_ref_max REAL,
+                volatility_ref_window_days INTEGER,
+                volatility_ref_count INTEGER,
+                normalization_method TEXT DEFAULT 'minmax',
+                normalization_version TEXT DEFAULT 'norm-v1.0',
+                data_freshness TEXT NOT NULL,
+                calculation_version TEXT NOT NULL,
+                fingerprint TEXT,
+                notes_json TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        _ensure_risk_assessment_columns(cursor)
         conn.commit()
+
+
+def _ensure_risk_assessment_columns(cursor: sqlite3.Cursor) -> None:
+    """Safely add new optional columns to existing risk_assessments tables without modifying rows."""
+    cursor.execute("PRAGMA table_info(risk_assessments)")
+    existing_cols = {row[1] for row in cursor.fetchall()}
+    migrations = [
+        ("normalization_method", "TEXT DEFAULT 'minmax'"),
+        ("normalization_version", "TEXT DEFAULT 'norm-v1.0'"),
+    ]
+    for col_name, col_def in migrations:
+        if col_name not in existing_cols:
+            cursor.execute(f"ALTER TABLE risk_assessments ADD COLUMN {col_name} {col_def}")
 
 
 def get_holdings(db_path: Path | str = DATABASE_PATH) -> list[dict[str, Any]]:
@@ -268,4 +323,188 @@ def delete_historical_prices(
         cursor.execute("DELETE FROM historical_prices WHERE coin_id = ?", (coin_id,))
         conn.commit()
         return cursor.rowcount
+
+
+# ============================================================================
+# Immutable Risk Assessment History Functions (Risk Score & SHAP Module)
+# ============================================================================
+
+
+def _safe_json_loads(raw: str | None, default: Any) -> Any:
+    """Safely deserialize JSON text from SQLite columns."""
+    if raw is None or raw == "":
+        return default
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def _row_to_risk_assessment(row: sqlite3.Row) -> dict[str, Any]:
+    """Convert a SQLite risk_assessments row into a structured Python dictionary."""
+    data = dict(row)
+    data["allocation"] = _safe_json_loads(data.pop("allocation_json", None), [])
+    data["factor_weights"] = _safe_json_loads(data.pop("factor_weights_json", None), {})
+    data["shap_values"] = _safe_json_loads(data.pop("shap_values_json", None), {})
+    data["shap_exact_values"] = _safe_json_loads(data.pop("shap_exact_values_json", None), {})
+    data["notes"] = _safe_json_loads(data.pop("notes_json", None), {})
+    return data
+
+
+def save_risk_assessment(
+    assessment: dict[str, Any],
+    db_path: Path | str = DATABASE_PATH,
+) -> int:
+    """
+    Persist an immutable risk assessment snapshot into SQLite.
+
+    Always performs INSERT (never overwrites historical assessments).
+
+    Args:
+        assessment: Dictionary containing risk metrics, SHAP outputs, and metadata.
+        db_path: Database path.
+
+    Returns:
+        Newly assigned integer assessment ID.
+    """
+    init_db(db_path)
+
+    allocation_json = json.dumps(assessment.get("allocation", []))
+    factor_weights_json = json.dumps(assessment.get("factor_weights", {}))
+    shap_values_json = json.dumps(assessment.get("shap_values", {}))
+    shap_exact_values_json = json.dumps(assessment.get("shap_exact_values", {}))
+    notes_json = json.dumps(assessment.get("notes", {}))
+
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            INSERT INTO risk_assessments (
+                assessment_timestamp,
+                portfolio_value_inr,
+                allocation_json,
+                portfolio_volatility,
+                concentration_hhi,
+                weighted_correlation,
+                normalized_volatility,
+                normalized_concentration,
+                normalized_correlation,
+                risk_score,
+                risk_category,
+                factor_weights_json,
+                reweighting_policy,
+                shap_baseline,
+                shap_values_json,
+                shap_exact_values_json,
+                shap_background_version,
+                shap_background_size,
+                shap_explainer_type,
+                observation_window_start,
+                observation_window_end,
+                observation_count,
+                volatility_ref_min,
+                volatility_ref_max,
+                volatility_ref_window_days,
+                volatility_ref_count,
+                normalization_method,
+                normalization_version,
+                data_freshness,
+                calculation_version,
+                fingerprint,
+                notes_json
+            )
+            VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            )
+            """,
+            (
+                str(assessment["assessment_timestamp"]),
+                float(assessment.get("portfolio_value_inr", 0.0)),
+                allocation_json,
+                assessment.get("portfolio_volatility"),
+                assessment.get("concentration_hhi"),
+                assessment.get("weighted_correlation"),
+                assessment.get("normalized_volatility"),
+                assessment.get("normalized_concentration"),
+                assessment.get("normalized_correlation"),
+                assessment.get("risk_score"),
+                str(assessment.get("risk_category", "Unavailable")),
+                factor_weights_json,
+                str(assessment.get("reweighting_policy", "equal_with_valid_factor_reweighting")),
+                assessment.get("shap_baseline"),
+                shap_values_json,
+                shap_exact_values_json,
+                assessment.get("shap_background_version"),
+                assessment.get("shap_background_size"),
+                assessment.get("shap_explainer_type"),
+                assessment.get("observation_window_start"),
+                assessment.get("observation_window_end"),
+                int(assessment.get("observation_count", 0)),
+                assessment.get("volatility_ref_min"),
+                assessment.get("volatility_ref_max"),
+                assessment.get("volatility_ref_window_days"),
+                assessment.get("volatility_ref_count"),
+                str(assessment.get("normalization_method", "minmax")),
+                str(assessment.get("normalization_version", "norm-v1.0")),
+                str(assessment.get("data_freshness", "Unknown")),
+                str(assessment.get("calculation_version", "1.0.0")),
+                assessment.get("fingerprint"),
+                notes_json,
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def get_risk_assessments(
+    limit: int | None = None,
+    ascending: bool = True,
+    db_path: Path | str = DATABASE_PATH,
+) -> list[dict[str, Any]]:
+    """
+    Retrieve stored immutable risk assessments from SQLite.
+
+    Args:
+        limit: Optional maximum number of records to return.
+        ascending: If True, order oldest-to-newest (by id). Otherwise newest-to-oldest.
+        db_path: Database path.
+
+    Returns:
+        List of deserialized assessment dictionaries.
+    """
+    init_db(db_path)
+    order = "ASC" if ascending else "DESC"
+    query = f"SELECT * FROM risk_assessments ORDER BY id {order}"
+    params: list[Any] = []
+    if limit is not None and limit > 0:
+        query += " LIMIT ?"
+        params.append(int(limit))
+
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute(query, params)
+        rows = cursor.fetchall()
+        return [_row_to_risk_assessment(row) for row in rows]
+
+
+def get_latest_risk_assessment(
+    db_path: Path | str = DATABASE_PATH,
+) -> dict[str, Any] | None:
+    """Retrieve the most recent stored risk assessment snapshot, or None if none exist."""
+    records = get_risk_assessments(limit=1, ascending=False, db_path=db_path)
+    return records[0] if records else None
+
+
+def get_risk_assessment_by_id(
+    assessment_id: int,
+    db_path: Path | str = DATABASE_PATH,
+) -> dict[str, Any] | None:
+    """Retrieve a specific risk assessment snapshot by its integer ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM risk_assessments WHERE id = ?", (int(assessment_id),))
+        row = cursor.fetchone()
+        return _row_to_risk_assessment(row) if row else None
+
 

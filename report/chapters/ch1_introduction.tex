@@ -1,0 +1,106 @@
+\chapter{INTRODUCTION}
+
+\section{Background}
+The emergence of blockchain technology and decentralized financial protocols has catalyzed the rapid growth of the digital asset economy. Cryptocurrencies such as Bitcoin, Ethereum, and next-generation smart-contract platforms represent an asset class characterized by twenty-four-hour continuous global trading, borderless capital movement, and unprecedented market volatility \cite{nakamoto2008bitcoin, woebbeking2021impact}. Unlike conventional equities, which operate within regulated exchange hours and rely on standardized quarterly financial reports, cryptocurrency markets are driven by rapid sentiment shifts, high liquidity fluctuations, and complex technological dynamics \cite{campbell1997econometrics, sebastiao2021forecasting}. Consequently, both retail and institutional market participants require systematic computational tools to maintain oversight of their distributed asset holdings and evaluate risk exposure.
+
+In modern financial analytics, portfolio management involves three critical operational pillars: asset tracking, historical performance profiling, and forward-looking price forecasting \cite{markowitz1952portfolio, hyndman2021forecasting}. Asset tracking establishes real-time accounting of asset holdings, local portfolio valuations, and relative asset concentration. Historical performance profiling transforms non-stationary raw time-series price data into stationary percentage returns, isolating empirical distributions and volatility metrics that reveal asset risk characteristics \cite{campbell1997econometrics}. Finally, predictive price forecasting models future price paths using statistical time-series methodologies and deep recurrent neural networks, offering actionable insights for capital allocation and hedging strategies \cite{box2015time, hochreiter1997lstm, sankar2022bilstm}.
+
+Developing robust software frameworks for cryptocurrency portfolio analysis requires careful attention to data integrity, time-series stationarity, and algorithmic transparency. Commercial cryptocurrency tracking services often rely heavily on proprietary cloud infrastructure and closed-source predictive models. In contrast, academic research and professional risk management emphasize explainability, reproducibility, and rigorous protection against empirical methodological pitfalls such as look-ahead bias and data leakage \cite{lopezdeprado2018advances}.
+
+\section{Motivation}
+This project is driven by three primary observations regarding the current state of consumer cryptocurrency tracking tools and financial time-series applications:
+
+\begin{enumerate}
+    \item \textbf{Passive Balance Viewing vs.\ Active Decision Support:} A majority of retail portfolio applications function merely as passive aggregators of wallet balances and spot market prices. They display account totals but fail to decouple asset allocation concentration from profit-and-loss metrics. Furthermore, they lack native statistical modules capable of quantifying return volatility, single-day extreme drawdown boundaries, or the mathematical distributions governing historical price changes.
+    \item \textbf{Black-Box Predictive Pitfalls and Look-Ahead Data Leakage:} Many online forecasting tools and machine learning demonstrations suffer from critical methodological flaws. Preprocessing transformations (such as min-max scaling) are frequently fit over the entire dataset prior to partitioning, and time-series observations are sometimes randomly shuffled, exposing future market information to the model during training \cite{lopezdeprado2018advances}. Such practices result in artificially inflated accuracy metrics that collapse when applied to real out-of-sample market conditions.
+    \item \textbf{Absence of Multi-Model Statistical and Deep Learning Benchmarks:} Predictive tools often present a single algorithm in isolation without empirical comparison against established baselines. A robust decision-support architecture must provide side-by-side benchmarking between classical statistical models---such as the Auto-Regressive Integrated Moving Average (ARIMA) \cite{box2015time}---and sequential deep learning architectures---such as Unidirectional and Bidirectional Long Short-Term Memory (LSTM and Bi-LSTM) networks \cite{hochreiter1997lstm, graves2005bilstm}---evaluated on identical out-of-sample data under consistent error metrics.
+\end{enumerate}
+
+These limitations highlight the necessity of an open, explainable, and modular decision-support system. Such a platform must seamlessly integrate real-time spot valuation in Indian Rupees (INR), local relational persistence, rigorous historical volatility profiling, and zero-leakage forward forecasting. \textbf{Crypto Portfolio Tracker} is the title and implementation designed to address these requirements.
+
+\section{Problem Statement}
+To design, implement, and evaluate an explainable, modular cryptocurrency portfolio management and decision-support system that:
+\begin{enumerate}
+    \item[(i)] maintains persistent local holdings and computes real-time spot market valuations and asset allocation weights denominated in Indian Rupees (INR) using live CoinGecko API data, protected by robust caching and rate-limit fallback mechanisms;
+    \item[(ii)] retrieves, cleans, and deduplicates historical daily price series into strictly chronological datasets, extracting empirical return distributions, volatility metrics, and peak-to-trough boundaries;
+    \item[(iii)] implements an out-of-sample evaluation framework strictly free of look-ahead data leakage, benchmarking classical statistical models (ARIMA) and sequential deep learning architectures (LSTM and Bi-LSTM) across standardized horizons (7, 14, and 30 days) using standardized error metrics (MAE, RMSE, and MAPE); and
+    \item[(iv)] provides a unified, interactive graphical dashboard with modular separation to facilitate the planned Phase~II integration of factor-based portfolio risk scoring and AI-assisted portfolio review.
+\end{enumerate}
+
+\section{Objectives}
+The primary objectives of this project are:
+\begin{itemize}
+    \item To investigate existing literature on cryptocurrency portfolio management, statistical time-series forecasting, recurrent neural network architectures, and time-series data leakage prevention.
+    \item To design and develop a persistent relational database schema in SQLite for cryptocurrency holdings and historical daily price observations.
+    \item To implement a resilient market data ingestion service interfacing with the CoinGecko REST API, incorporating in-memory caching and graceful rate-limit handling.
+    \item To formulate and verify core portfolio valuation algorithms, calculating individual asset values, aggregated totals, and relative percentage weights summing strictly to 100\%.
+    \item To implement a historical analytics pipeline that calculates daily percentage returns, sample volatility, maximum single-day gains and losses, and exports clean, chronologically ordered datasets.
+    \item To implement and evaluate three distinct price forecasting models (ARIMA, Unidirectional LSTM, and Bidirectional LSTM) using strict chronological train/test partitioning, recursive multi-step estimation, and standardized performance metrics.
+    \item To construct an interactive, multi-page Streamlit web dashboard providing responsive data visualizations, parameter controls, and comparative model leaderboards.
+    \item To conduct comprehensive automated testing across all mathematical formulations, data integrity constraints, and UI integrations, verifying system robustness and preparing the design of Phase~II modules.
+\end{itemize}
+
+\section{Scope of the Project}
+The project adopts a structured, phased implementation roadmap as outlined in Table~\ref{tab:phase_scope}. This report covers \textbf{Phase~I}, which delivers the complete data ingestion, persistence, historical return analytics, and multi-model price forecasting foundation (Modules 1, 2, and 3). 
+
+Factor-based risk score modeling (Module~4) and Large Language Model (LLM) assisted qualitative portfolio review (Module~5) represent planned \textbf{Phase~II} extensions. Consequently, Modules 4 and 5 are treated strictly as future work within this report. High-frequency tick-by-tick order execution, automated trading execution, and algorithmic bot trading remain outside the scope of this project.
+
+\begin{table}[htbp]
+\caption{Phase-wise scope of the project}
+\label{tab:phase_scope}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}p{3.2cm} X p{2.8cm}@{}}
+\toprule
+\textbf{Module} & \textbf{Technical Description} & \textbf{Status} \\
+\midrule
+Module 1: Portfolio Tracking & SQLite holdings persistence, CoinGecko live prices (INR), valuation engine, weight distribution, Plotly donut chart & Phase I (Completed) \\
+\addlinespace
+Module 2: Historical Analysis & Historical daily price collection, UTC day-close normalization, daily returns ($R_t$), descriptive volatility statistics, Plotly interactive charts, CSV export & Phase I (Completed) \\
+\addlinespace
+Module 3: Price Forecasting & Chronological train/test split, ARIMA with AIC grid search, LSTM \& Bi-LSTM neural networks, recursive multi-step projection, MAE/RMSE/MAPE evaluation leaderboard & Phase I (Completed) \\
+\addlinespace
+Module 4: Risk Score Analysis & Factor-based risk model, Value-at-Risk (VaR), Sharpe ratio, and asset concentration penalty index & Phase II (Planned) \\
+\addlinespace
+Module 5: AI-Assisted Review & Natural language portfolio advisory synthesis, automated threat/opportunity narrative generation using LLMs & Phase II (Planned) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Overview of the Proposed Approach}
+The system architecture follows a clean, decoupled dataflow model structured into four sequential operational phases:
+
+\begin{enumerate}
+    \item \textbf{Ingestion and Persistence:} User portfolio allocations and cryptocurrency identifiers are stored in a local SQLite database (\texttt{portfolio.db}). Current market valuations and historical series are ingested via asynchronous REST requests to CoinGecko endpoints. In-memory caching buffers live quotes with a 60-second Time-To-Live (TTL), mitigating external HTTP 429 rate-limiting constraints.
+    \item \textbf{Normalization and Volatility Profiling:} Historical observations are filtered to retain a single UTC daily close price per calendar date. Observations are sorted in ascending chronological order and stored using primary-key deduplication (\texttt{(coin\_id, date)}). Daily percentage return vectors ($R_t$) are generated, from which period returns, sample standard deviations (volatility), and extreme tail events are extracted.
+    \item \textbf{Chronological Partitioning and Forecasting:} Historical price series are partitioned chronologically into a training set and a held-out test evaluation set. Min-max normalization scalers are fitted exclusively on training data. The system executes three competitive forecasting engines:
+    \begin{itemize}
+        \item \textit{ARIMA:} Explores candidate $(p, d, q)$ order triplets, minimizing the Akaike Information Criterion (AIC).
+        \item \textit{LSTM:} Configures a 32-unit recurrent cell over a sliding input window to capture unidirectional temporal momentum.
+        \item \textit{Bi-LSTM:} Processes sequential dependencies concurrently across forward and reverse temporal directions.
+    \end{itemize}
+    Each model generates out-of-sample test predictions to compute MAE, RMSE, and MAPE, and subsequently projects multi-step future horizons ($H \in \{7, 14, 30\}$ days) using recursive estimation.
+    \item \textbf{Interactive Presentation and Benchmarking:} An interactive Streamlit web dashboard provides real-time oversight across all functional modules. Plotly visual engines render asset allocation donut charts, historical price trajectories with range sliders, color-coded return distributions, and comparative multi-model forecast overlays.
+\end{enumerate}
+
+\section{Contributions of the Project}
+The primary contributions of the Phase~I implementation include:
+\begin{itemize}
+    \item A lightweight, self-contained three-tier architecture combining local SQLite relational persistence, a RESTful external market data client, and an interactive Streamlit graphical interface.
+    \item A resilient data ingestion pipeline featuring in-memory TTL caching and graceful fallback handling that prevents application crashes during third-party API rate limiting.
+    \item A mathematically verified portfolio accounting engine that enforces exact balance calculations and guarantees relative asset weights sum to 100\% without floating-point drift.
+    \item An empirical historical analytics module computing daily percentage returns, sample volatility, and extreme single-day shocks, supported by automated dataset preparation that strictly eliminates look-ahead data leakage.
+    \item A unified, comparative forecasting benchmark that evaluates ARIMA, LSTM, and Bi-LSTM models side-by-side on identical chronological partitions, producing out-of-sample error metrics (MAE, RMSE, MAPE) and recursive multi-step forward trajectories.
+    \item A comprehensive automated test suite consisting of 80 unit and integration tests across 6 test modules, verifying complete system functionality with a 100\% passing rate.
+\end{itemize}
+
+\section{Organization of the Report}
+The remainder of this report is organized as follows:
+\begin{itemize}
+    \item \textbf{Chapter 2 (Literature Review)} examines relevant published work in cryptocurrency portfolio management, statistical time-series forecasting, deep recurrent neural networks, and time-series data leakage prevention, concluding with an analysis of identified research gaps.
+    \item \textbf{Chapter 3 (Methodology / System Design)} details the system architecture, technology stack, database schema, mathematical formulations for portfolio valuation and return metrics, forecasting algorithms, and implementation mechanics across Modules 1--3.
+    \item \textbf{Chapter 4 (Results and Discussion)} presents the experimental environment, automated test verification results, empirical performance analysis on stored Bitcoin market data, comparative forecasting benchmark leaderboards, and an in-depth discussion of findings and operational constraints.
+    \item \textbf{Chapter 5 (Conclusion and Future Scope)} summarizes the achievements of Phase~I, outlines current technical limitations, and provides a structured roadmap and implementation schedule for Phase~II modules (Risk Score Analysis and AI-Assisted Review).
+    \item \textbf{Appendices} provide sample source code listings for core algorithmic functions (Appendix~A) and a step-by-step user and deployment manual (Appendix~B).
+\end{itemize}

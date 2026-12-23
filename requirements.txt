@@ -10,3 +10,6 @@ pytest>=8.0.0
 statsmodels>=0.14.0
 scikit-learn>=1.4.0
 tensorflow>=2.16.0
+
+# Dependencies for Risk Score & SHAP Explainability
+shap>=0.45.0
